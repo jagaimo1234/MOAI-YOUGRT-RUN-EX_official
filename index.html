@@ -5,6 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
   <title>Moai Robo — Yogurt Run EX (Final Edition)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after {
@@ -736,13 +738,13 @@
           { name: "THE VOID", theme: "虚無の深淵" }
         ];
         // ====================================
-        //  SOUND ENGINE (ここを追加)
+        //  SOUND ENGINE
         // ====================================
         const BGM_FREQS = [
           130.81, 138.59, 146.83, 155.56, 164.81, 174.61, 185.00, 196.00,
           207.65, 220.00, 233.08, 246.94, 261.63, 277.18, 293.66, 311.13,
           329.63, 349.23, 369.99, 392.00, 415.30, 440.00, 466.16, 493.88,
-          523.25, 554.37, 587.33, 622.25, 659.25
+          523.25, 554.37, 587.33, 622.25, 659.25, 698.46, 739.99, 783.99
         ];
 
         const STAGE_BGM_DATA = [
@@ -754,9 +756,10 @@
         ];
 
         let bgmNoteIndex = 0;
+        let cachedNoiseBuffer = null;
 
         function playBgmNote(freq, type, vol, decay, detuneValue = 0) {
-          if (muted || freq <= 0) return;
+          if (muted || !freq || freq <= 0) return;
           try {
             const c = audioCtx();
             const now = c.currentTime;
@@ -777,12 +780,14 @@
           try {
             const c = audioCtx();
             const now = c.currentTime;
-            const bufferSize = c.sampleRate * decay;
-            const buffer = c.createBuffer(1, bufferSize, c.sampleRate);
-            const data = buffer.getChannelData(0);
-            for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+            if (!cachedNoiseBuffer) {
+              const bufferSize = Math.floor(c.sampleRate * 0.2);
+              cachedNoiseBuffer = c.createBuffer(1, bufferSize, c.sampleRate);
+              const data = cachedNoiseBuffer.getChannelData(0);
+              for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+            }
             const source = c.createBufferSource();
-            source.buffer = buffer;
+            source.buffer = cachedNoiseBuffer;
             const g = c.createGain();
             g.gain.setValueAtTime(vol, now);
             g.gain.exponentialRampToValueAtTime(0.01, now + decay);
@@ -815,200 +820,227 @@
         }
 
         function stopBgm() {
-          clearTimeout(bgmTimer);
-          bgmTimer = null;
+          if (bgmTimer) {
+            clearTimeout(bgmTimer);
+            bgmTimer = null;
+          }
           bgmNoteIndex = 0;
         }
         // ボス攻撃パターン
         const BOSS_ATTACKS = ['MoaiThrow_Arc', 'MoaiThrow_Horizontal', 'MoaiThrow_Homing'];
 
         // ====================================
-        //  CANVAS SETUP (省略)
+        //  CANVAS SETUP (高速化: alpha:false & 内部解像度上限2x)
         // ====================================
         const cv = document.getElementById('cv');
-        const ctx = cv.getContext('2d');
+        const ctx = cv.getContext('2d', { alpha: false });
+        const MAX_RENDER_SCALE = 2; // 内部解像度を最大360x640に抑えてモバイル描画を高速化
+        let currentRenderScale = 2;
 
         function fitCanvas() {
-          const dpr = Math.min(2, window.devicePixelRatio || 1); // Increased cap to 2.0 for better visual quality
-          const scale = Math.floor(Math.min(innerWidth / G.W, innerHeight / G.H) * dpr);
-          cv.width = G.W * scale;
-          cv.height = G.H * scale;
-          cv.style.width = (G.W * scale / dpr) + 'px';
-          cv.style.height = (G.H * scale / dpr) + 'px';
-          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          const displayScale = Math.max(1, Math.floor(Math.min(innerWidth / G.W, innerHeight / G.H) * dpr));
+          currentRenderScale = Math.min(MAX_RENDER_SCALE, displayScale);
+          cv.width = G.W * currentRenderScale;
+          cv.height = G.H * currentRenderScale;
+          cv.style.width = (G.W * displayScale / dpr) + 'px';
+          cv.style.height = (G.H * displayScale / dpr) + 'px';
+          ctx.setTransform(currentRenderScale, 0, 0, currentRenderScale, 0, 0);
           ctx.imageSmoothingEnabled = false;
         }
         fitCanvas();
         addEventListener('resize', fitCanvas);
 
         // ====================================
-        //  IMAGE LOADING
+        //  IMAGE LOADING (事前縮小・ラスタライズキャッシュで軽量化)
         // ====================================
-        const moaiImage = new Image();
+        function optimizeSprite(img, maxW, maxH, smooth = false, forceRasterize = false) {
+          const nw = img.naturalWidth || img.width;
+          const nh = img.naturalHeight || img.height;
+          if (!nw || !nh) return img;
+          if (!forceRasterize && nw <= maxW && nh <= maxH) return img;
+          const ratio = Math.min(maxW / nw, maxH / nh, 1);
+          const tw = forceRasterize ? maxW : Math.max(1, Math.round(nw * ratio));
+          const th = forceRasterize ? maxH : Math.max(1, Math.round(nh * ratio));
+          const off = document.createElement('canvas');
+          off.width = tw;
+          off.height = th;
+          const octx = off.getContext('2d');
+          octx.imageSmoothingEnabled = smooth;
+          octx.drawImage(img, 0, 0, nw, nh, 0, 0, tw, th);
+          return off;
+        }
+
+        let moaiImage = new Image();
         moaiImage.src = 'moai_robo.png';
         let moaiImageLoaded = false;
-        moaiImage.onload = () => { moaiImageLoaded = true; };
+        moaiImage.onload = () => { moaiImage = optimizeSprite(moaiImage, 64, 96); moaiImageLoaded = true; };
         moaiImage.onerror = () => { console.error("Error loading moai_robo.png. Check file path."); };
 
-        const moaiMark2Image = new Image();
+        let moaiMark2Image = new Image();
         moaiMark2Image.src = 'moai_robo_mark2.png';
         let moaiMark2ImageLoaded = false;
-        moaiMark2Image.onload = () => { moaiMark2ImageLoaded = true; };
+        moaiMark2Image.onload = () => { moaiMark2Image = optimizeSprite(moaiMark2Image, 76, 104); moaiMark2ImageLoaded = true; };
         moaiMark2Image.onerror = () => { console.error("Error loading moai_robo_mark2.png. Check file path."); };
 
-        const moaiGoldImage = new Image();
-        moaiGoldImage.src = 'moai_robo_mark2_gold.png?v=' + (Date.now() + 102);
+        let moaiGoldImage = new Image();
+        moaiGoldImage.src = 'moai_robo_mark2_gold.png?v=2';
         let moaiGoldImageLoaded = false;
-        moaiGoldImage.onload = () => { moaiGoldImageLoaded = true; };
+        moaiGoldImage.onload = () => { moaiGoldImage = optimizeSprite(moaiGoldImage, 76, 104); moaiGoldImageLoaded = true; };
 
-        const goldItemImage = new Image();
-        goldItemImage.src = 'item_yogurt_gold.png?v=' + (Date.now() + 103);
+        let goldItemImage = new Image();
+        goldItemImage.src = 'item_yogurt_gold.png?v=2';
         let goldItemImageLoaded = false;
-        goldItemImage.onload = () => { goldItemImageLoaded = true; };
+        goldItemImage.onload = () => { goldItemImage = optimizeSprite(goldItemImage, 80, 80); goldItemImageLoaded = true; };
 
         // 選択中キャラクター: 'mark1' | 'mark2'
         let selectedChar = 'mark1';
 
-        const authorImage = new Image();
+        let authorImage = new Image();
         authorImage.src = 'boss_author.png';
         let authorImageLoaded = false;
-        authorImage.onload = () => { authorImageLoaded = true; };
+        authorImage.onload = () => { authorImage = optimizeSprite(authorImage, 96, 128, true); authorImageLoaded = true; };
         authorImage.onerror = () => { console.error("Error loading boss_author.png. Check file path."); };
 
-        const authorChargeImage = new Image();
+        let authorChargeImage = new Image();
         authorChargeImage.src = 'boss_author_charge.png';
         let authorChargeImageLoaded = false;
-        authorChargeImage.onload = () => { authorChargeImageLoaded = true; };
+        authorChargeImage.onload = () => { authorChargeImage = optimizeSprite(authorChargeImage, 96, 128, true); authorChargeImageLoaded = true; };
 
-        const authorAttackImage = new Image();
+        let authorAttackImage = new Image();
         authorAttackImage.src = 'boss_author_attack.png';
         let authorAttackImageLoaded = false;
-        authorAttackImage.onload = () => { authorAttackImageLoaded = true; };
+        authorAttackImage.onload = () => { authorAttackImage = optimizeSprite(authorAttackImage, 128, 128, true); authorAttackImageLoaded = true; };
 
-        const moaiShotImage = new Image();
+        let moaiShotImage = new Image();
         moaiShotImage.src = 'moai_shot.png';
         let moaiShotImageLoaded = false;
-        moaiShotImage.onload = () => { moaiShotImageLoaded = true; };
+        moaiShotImage.onload = () => { moaiShotImage = optimizeSprite(moaiShotImage, 32, 32); moaiShotImageLoaded = true; };
         moaiShotImage.onerror = () => { console.error("Error loading moai_shot.png. Check file path."); };
 
         // ★ URA ENEMIES
-        const glitchCubeImage = new Image();
+        let glitchCubeImage = new Image();
         glitchCubeImage.src = 'enemy_glitch_cube.png';
         let glitchCubeImageLoaded = false;
-        glitchCubeImage.onload = () => { glitchCubeImageLoaded = true; };
+        glitchCubeImage.onload = () => { glitchCubeImage = optimizeSprite(glitchCubeImage, 48, 48); glitchCubeImageLoaded = true; };
 
-        const shadowEyeImage = new Image();
+        let shadowEyeImage = new Image();
         shadowEyeImage.src = 'enemy_shadow_eye.png';
         let shadowEyeImageLoaded = false;
-        shadowEyeImage.onload = () => { shadowEyeImageLoaded = true; };
+        shadowEyeImage.onload = () => { shadowEyeImage = optimizeSprite(shadowEyeImage, 60, 60); shadowEyeImageLoaded = true; };
 
-        const slimeImage = new Image();
+        let slimeImage = new Image();
         slimeImage.src = 'enemy_slime.png';
         let slimeImageLoaded = false;
-        slimeImage.onload = () => { slimeImageLoaded = true; };
+        slimeImage.onload = () => { slimeImage = optimizeSprite(slimeImage, 96, 96); slimeImageLoaded = true; };
 
-        const insectImage = new Image();
+        let insectImage = new Image();
         insectImage.src = 'enemy_insect.png';
         let insectImageLoaded = false;
-        insectImage.onload = () => { insectImageLoaded = true; };
+        insectImage.onload = () => { insectImage = optimizeSprite(insectImage, 48, 48); insectImageLoaded = true; };
 
-        const companyImage = new Image();
+        let companyImage = new Image();
         companyImage.src = 'obstacle_company.png';
         let companyImageLoaded = false;
-        companyImage.onload = () => { companyImageLoaded = true; };
+        companyImage.onload = () => { companyImage = optimizeSprite(companyImage, 96, 48); companyImageLoaded = true; };
 
         const meetingImage = new Image();
         meetingImage.src = 'data:image/png;base64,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';
 
-        const celeryImage = new Image();
+        let celeryImage = new Image();
         celeryImage.src = 'obstacle_celery.png';
         let celeryImageLoaded = false;
-        celeryImage.onload = () => { celeryImageLoaded = true; };
+        celeryImage.onload = () => { celeryImage = optimizeSprite(celeryImage, 64, 64); celeryImageLoaded = true; };
 
-        const anxietyImage = new Image();
+        let anxietyImage = new Image();
         anxietyImage.src = 'obstacle_anxiety.png';
         let anxietyImageLoaded = false;
-        anxietyImage.onload = () => { anxietyImageLoaded = true; };
+        anxietyImage.onload = () => { anxietyImage = optimizeSprite(anxietyImage, 64, 64); anxietyImageLoaded = true; };
 
-        const workImage = new Image();
+        let workImage = new Image();
         workImage.src = 'obstacle_work.png';
         let workImageLoaded = false;
-        workImage.onload = () => { workImageLoaded = true; };
+        workImage.onload = () => { workImage = optimizeSprite(workImage, 96, 96); workImageLoaded = true; };
         workImage.onerror = () => { console.warn("Warning: obstacle_work.png not loaded."); };
 
         // ★ NEW YOGURT SPRITE
-        const yogurtImage = new Image();
+        let yogurtImage = new Image();
         yogurtImage.src = 'item_yogurt.png';
         let yogurtImageLoaded = false;
-        yogurtImage.onload = () => { yogurtImageLoaded = true; };
+        yogurtImage.onload = () => { yogurtImage = optimizeSprite(yogurtImage, 64, 64); yogurtImageLoaded = true; };
         yogurtImage.onerror = () => { console.error("Error loading item_yogurt.png."); };
 
-        const yogurt2Image = new Image();
+        let yogurt2Image = new Image();
         yogurt2Image.src = 'item_yogurt2.png';
         let yogurt2ImageLoaded = false;
-        yogurt2Image.onload = () => { yogurt2ImageLoaded = true; };
+        yogurt2Image.onload = () => { yogurt2Image = optimizeSprite(yogurt2Image, 64, 64); yogurt2ImageLoaded = true; };
 
-        const yogurt3Image = new Image();
+        let yogurt3Image = new Image();
         yogurt3Image.src = 'item_yogurt3.png';
         let yogurt3ImageLoaded = false;
-        yogurt3Image.onload = () => { yogurt3ImageLoaded = true; };
+        yogurt3Image.onload = () => { yogurt3Image = optimizeSprite(yogurt3Image, 64, 64); yogurt3ImageLoaded = true; };
 
-        // ★ NEW BACKGROUND SPRITES
-        const bgSkyImage = new Image();
-        bgSkyImage.src = 'bg_sky.png?v=' + (Date.now() + 100); // Cache Buster
+        // ★ NEW BACKGROUND SPRITES (固定バージョンでブラウザキャッシュを有効化)
+        let bgSkyImage = new Image();
+        bgSkyImage.src = 'bg_sky.png?v=2';
         let bgSkyImageLoaded = false;
-        bgSkyImage.onload = () => { bgSkyImageLoaded = true; };
+        bgSkyImage.onload = () => { bgSkyImage = optimizeSprite(bgSkyImage, G.W * 2, G.H * 2); bgSkyImageLoaded = true; };
 
-        const bgGroundImage = new Image();
-        bgGroundImage.src = 'bg_ground.png?v=' + (Date.now() + 100); // Cache Buster
+        let bgGroundImage = new Image();
+        bgGroundImage.src = 'bg_ground.png?v=2';
         let bgGroundImageLoaded = false;
-        bgGroundImage.onload = () => { bgGroundImageLoaded = true; };
+        bgGroundImage.onload = () => { bgGroundImage = optimizeSprite(bgGroundImage, G.W * 2, (G.H - G.GROUND) * 2); bgGroundImageLoaded = true; };
 
-        // ★ STAGE 2 Assets
-        const bgNoonSkyImage = new Image();
+        // ★ STAGE 2 Assets (SVG背景も読み込み時に360x360へ事前ラスタライズして毎フレームのSVG描画負荷を解消)
+        let bgNoonSkyImage = new Image();
         bgNoonSkyImage.src = 'bg_noon_sky.png';
         let bgNoonSkyImageLoaded = false;
-        bgNoonSkyImage.onload = () => { bgNoonSkyImageLoaded = true; };
+        bgNoonSkyImage.onload = () => { bgNoonSkyImage = optimizeSprite(bgNoonSkyImage, G.W * 2, G.H * 2); bgNoonSkyImageLoaded = true; };
 
-        const bgNoonMountainsImage = new Image();
+        let bgNoonMountainsImage = new Image();
         bgNoonMountainsImage.src = 'bg_noon_mountains.png';
         let bgNoonMountainsImageLoaded = false;
-        bgNoonMountainsImage.onload = () => { bgNoonMountainsImageLoaded = true; };
+        bgNoonMountainsImage.onload = () => { bgNoonMountainsImage = optimizeSprite(bgNoonMountainsImage, G.W * 2, G.H * 2); bgNoonMountainsImageLoaded = true; };
 
-        const bgNoonOfficeImage = new Image();
+        let bgNoonOfficeImage = new Image();
         bgNoonOfficeImage.src = 'bg_noon_office.svg';
+        let bgNoonOfficeImageLoaded = false;
         const officeFloorRow = 271;
+        bgNoonOfficeImage.onload = () => {
+          bgNoonOfficeImage = optimizeSprite(bgNoonOfficeImage, 360, 360, false, true);
+          bgNoonOfficeImageLoaded = true;
+        };
 
-        const bgNoonGroundImage = new Image();
+        let bgNoonGroundImage = new Image();
         bgNoonGroundImage.src = 'bg_noon_ground.png';
         let bgNoonGroundImageLoaded = false;
-        bgNoonGroundImage.onload = () => { bgNoonGroundImageLoaded = true; };
+        bgNoonGroundImage.onload = () => { bgNoonGroundImage = optimizeSprite(bgNoonGroundImage, G.W * 2, (G.H - G.GROUND) * 2); bgNoonGroundImageLoaded = true; };
 
         // ★ URA MODE Assets
-        const bgUraSky1Image = new Image();
+        let bgUraSky1Image = new Image();
         bgUraSky1Image.src = 'bg_ura_stage1.png';
         let bgUraSky1ImageLoaded = false;
-        bgUraSky1Image.onload = () => { bgUraSky1ImageLoaded = true; };
+        bgUraSky1Image.onload = () => { bgUraSky1Image = optimizeSprite(bgUraSky1Image, G.W * 2, G.H * 2); bgUraSky1ImageLoaded = true; };
 
-        const bgUraSky2Image = new Image();
+        let bgUraSky2Image = new Image();
         bgUraSky2Image.src = 'bg_ura_stage2.png';
         let bgUraSky2ImageLoaded = false;
-        bgUraSky2Image.onload = () => { bgUraSky2ImageLoaded = true; };
+        bgUraSky2Image.onload = () => { bgUraSky2Image = optimizeSprite(bgUraSky2Image, G.W * 2, G.H * 2); bgUraSky2ImageLoaded = true; };
 
-        const bgUraSky3Image = new Image();
+        let bgUraSky3Image = new Image();
         bgUraSky3Image.src = 'bg_ura_stage3.png';
         let bgUraSky3ImageLoaded = false;
-        bgUraSky3Image.onload = () => { bgUraSky3ImageLoaded = true; };
+        bgUraSky3Image.onload = () => { bgUraSky3Image = optimizeSprite(bgUraSky3Image, G.W * 2, G.H * 2); bgUraSky3ImageLoaded = true; };
 
-        const bgUraSky4Image = new Image();
+        let bgUraSky4Image = new Image();
         bgUraSky4Image.src = 'bg_ura_stage4.png';
         let bgUraSky4ImageLoaded = false;
-        bgUraSky4Image.onload = () => { bgUraSky4ImageLoaded = true; };
+        bgUraSky4Image.onload = () => { bgUraSky4Image = optimizeSprite(bgUraSky4Image, G.W * 2, G.H * 2); bgUraSky4ImageLoaded = true; };
 
-        const bgUraGroundImage = new Image();
+        let bgUraGroundImage = new Image();
         bgUraGroundImage.src = 'bg_ura_ground.png';
         let bgUraGroundImageLoaded = false;
-        bgUraGroundImage.onload = () => { bgUraGroundImageLoaded = true; };
+        bgUraGroundImage.onload = () => { bgUraGroundImage = optimizeSprite(bgUraGroundImage, G.W * 2, (G.H - G.GROUND) * 2); bgUraGroundImageLoaded = true; };
 
 
         // ====================================
@@ -1152,16 +1184,10 @@
         });
 
 
-        function stopBgm() {
-          if (bgmTimer) {
-            clearTimeout(bgmTimer);
-            bgmTimer = null;
-          }
-        }
-
         // ====================================
-        //  GAME STATE (状態と変数)
+        //  GAME STATE (状態と変数)
         // ====================================
+        const INVINCIBLE_DURATION = 90; // 被弾後の無敵時間 (60fps基準で1.5秒)
         let state = 'START'; // START, PLAY, CLEAR, TRANSITION, TITLE, ENDING, OVER
         let score = 0;
         let best = 0;
@@ -1173,7 +1199,7 @@
         let nextStageIndex = 0; // トランジション用
         let bgmTimer = null; // ★ Defined globally to prevent ReferenceError
 
-        const player = { x: 20, y: G.GROUND, vy: 0, onG: true, bg: 0, speed: 0, bob: 0, shootT: 0, ammo: 5, maxAmmo: 5, goldTimer: 0 };
+        const player = { x: 20, y: G.GROUND, vy: 0, onG: true, bg: 0, speed: 0, bob: 0, shootT: 0, ammo: 5, maxAmmo: 5, goldTimer: 0, invincibleTimer: 0 };
         const items = [];
         const obstacles = [];
         let itemSpawn = 30;
@@ -1183,6 +1209,8 @@
         let debugStageToStart = -1; // デバッグ用ステージ保存用
         let isUraMode = false; // ★ 裏モードフラグ
         let goldTransformationTimer = 0; // ★ 黄金変身演出用タイマー
+        let damageFlashTimer = 0; // ★ 被弾フラッシュ演出用タイマー
+        let shakeTimer = 0; // ★ 被弾時の軽い画面シェイク用タイマー
 
         // Boss 
         const BOSS_MAX_HP = 100;
@@ -1221,7 +1249,7 @@
         const SECRET_CODE_START_INDEX = 15; // 停止を開始する行 (--- 秘密のアクセスコード ---)
         const SECRET_CODE_DURATION = 180; // 停止時間 (3秒)
 
-        // HUD Elements (省略)
+        // HUD Elements (キャッシュ＆Dirtyチェック用)
         const scEl = document.getElementById('sc');
         const lfHeartsEl = document.getElementById('lf-hearts');
         const lfNumEl = document.getElementById('lf-num');
@@ -1230,14 +1258,170 @@
         const tgEl = document.getElementById('tg');
         const overEl = document.getElementById('over');
         const startEl = document.getElementById('start');
+        const shotBtnEl = document.getElementById('shot');
+        const stageTestNotice = document.getElementById('stage-test-notice');
+
+        let hudCache = { score: null, ammo: null, lives: null, canShoot: null, testNoticeHidden: null };
+        function syncHud(force = false) {
+          if (force || hudCache.score !== score) {
+            scEl.textContent = score;
+            hudCache.score = score;
+          }
+          if (force || hudCache.ammo !== player.ammo) {
+            ammoDisplayEl.textContent = `🍼 ${player.ammo}`;
+            hudCache.ammo = player.ammo;
+          }
+          if (force || hudCache.lives !== lives) {
+            lfHeartsEl.textContent = '💛'.repeat(Math.max(0, lives));
+            lfNumEl.textContent = lives;
+            hudCache.lives = lives;
+          }
+          if (shotBtnEl) {
+            const isMark2 = (selectedChar === 'mark2');
+            const isGold = (player.goldTimer > 0);
+            const canShootMark1 = Boolean(currentStage && currentStage.boss && boss && boss.active);
+            const canShoot = (isGold || isMark2 || canShootMark1);
+            if (force || hudCache.canShoot !== canShoot) {
+              shotBtnEl.classList.toggle('locked-btn', !canShoot);
+              shotBtnEl.textContent = canShoot ? 'SHOT' : '🔒 SHOT';
+              hudCache.canShoot = canShoot;
+            }
+          }
+          if (stageTestNotice) {
+            const hideNotice = currentStage.id !== 2 || isUraMode
+              || (state !== 'TITLE' && state !== 'PLAY' && state !== 'CLEAR');
+            if (force || hudCache.testNoticeHidden !== hideNotice) {
+              stageTestNotice.hidden = hideNotice;
+              hudCache.testNoticeHidden = hideNotice;
+            }
+          }
+        }
 
         // ====================================
-        //  DRAWING FUNCTIONS
+        //  RENDER CACHES (高速化用キャッシュ)
+        // ====================================
+        function makeVerticalGrad(y0, y1, stops) {
+          const g = ctx.createLinearGradient(0, y0, 0, y1);
+          for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+          return g;
+        }
+
+        const SKY_GRADS = {
+          1: makeVerticalGrad(0, G.H, [[0, '#60A5FA'], [1, '#E0F2FE']]),
+          2: makeVerticalGrad(0, G.H, [[0, '#3A84BD'], [0.55, '#8CCBE0'], [1, '#E5E9BD']]),
+          3: makeVerticalGrad(0, G.H, [[0, '#020617'], [1, '#172554']]),
+          4: makeVerticalGrad(0, G.H, [[0, '#2E1065'], [1, '#000000']]),
+          5: makeVerticalGrad(0, G.H, [[0, '#450A0A'], [1, '#000000']])
+        };
+
+        const GROUND_GRADS = {
+          grass: makeVerticalGrad(G.GROUND, G.H, [[0, '#5D4037'], [1, '#3E2723']]),
+          night: makeVerticalGrad(G.GROUND, G.H, [[0, '#374151'], [1, '#111827']]),
+          inner: makeVerticalGrad(G.GROUND, G.H, [[0, '#4C1D95'], [1, '#2E1065']]),
+          boss: makeVerticalGrad(G.GROUND, G.H, [[0, '#1F2937'], [1, '#000000']])
+        };
+
+        // ★ STAGE 3: 落ち着いた星空とビル街（窓の激しいランダム点滅を撤廃）
+        const NIGHT_STARS = Array.from({ length: 30 }, (_, i) => ({
+          x: (i * 67) % G.W,
+          y: (i * 93) % (G.H / 2),
+          phase: i * 19,
+          period: 120 + (i % 5) * 40
+        }));
+
+        const NIGHT_CITY_WRAP = G.W + 140;
+        const NIGHT_BUILDINGS = Array.from({ length: 8 }, (_, i) => {
+          const bw = 24 + ((i * 7) % 24);
+          const bh = 58 + ((i * 17) % 72);
+          const by = G.GROUND + 1 - bh;
+          const windows = [];
+          let seed = (i + 1) * 9301 + 49297;
+          const nextRand = () => {
+            seed = (seed * 9301 + 49297) % 233280;
+            return seed / 233280;
+          };
+          for (let wX = 4; wX < bw - 5; wX += 6) {
+            for (let wY = 6; wY < bh - 8; wY += 8) {
+              const r = nextRand();
+              if (r < 0.62) {
+                const slowBlink = r < 0.08;
+                windows.push({
+                  x: wX,
+                  y: wY,
+                  slowBlink,
+                  period: 240 + Math.floor(nextRand() * 300),
+                  phase: Math.floor(nextRand() * 300),
+                  warm: nextRand() < 0.8
+                });
+              }
+            }
+          }
+          return {
+            baseX: i * 40,
+            bw,
+            bh,
+            by,
+            grad: makeVerticalGrad(by, by + bh, [[0, '#1E3A8A'], [1, '#172554']]),
+            windows
+          };
+        });
+
+        // ★ STAGE 4: 渦巻きグリッドの角度テーブル事前計算
+        const VORTEX_ANGLES = [];
+        for (let i = 0; i < 28; i++) {
+          const a = (i / 28) * Math.PI * 2;
+          VORTEX_ANGLES.push({ a, cos: Math.cos(a), sin: Math.sin(a), a5: a * 5 });
+        }
+
+        // ★ 敵名タグのオフスクリーンCanvasキャッシュ
+        const nameTagCache = new Map();
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(() => { nameTagCache.clear(); });
+        }
+        function getNameTagSprite(name, small) {
+          const key = (small ? 's:' : 'n:') + name;
+          let cached = nameTagCache.get(key);
+          if (cached) return cached;
+
+          const scale = 2;
+          const fontSize = small ? 7 : 10;
+          const fontStr = `${fontSize}px "Press Start 2P", "DotGothic16", monospace`;
+          const off = document.createElement('canvas');
+          const octx = off.getContext('2d');
+          octx.font = fontStr;
+          const textW = Math.ceil(octx.measureText(name).width);
+          const pad = 4;
+          const logicalW = textW + pad * 2;
+          const logicalH = fontSize + pad * 2;
+
+          off.width = logicalW * scale;
+          off.height = logicalH * scale;
+          octx.setTransform(scale, 0, 0, scale, 0, 0);
+          octx.font = fontStr;
+          octx.textAlign = 'center';
+          octx.textBaseline = 'middle';
+
+          const cx = logicalW / 2;
+          const cy = logicalH / 2;
+          octx.fillStyle = '#000';
+          octx.fillText(name, cx + 1, cy + 1);
+          octx.fillText(name, cx + 1, cy - 1);
+          octx.fillText(name, cx - 1, cy + 1);
+          octx.fillText(name, cx - 1, cy - 1);
+          octx.fillStyle = '#fff';
+          octx.fillText(name, cx, cy);
+
+          cached = { canvas: off, w: logicalW, h: logicalH };
+          nameTagCache.set(key, cached);
+          return cached;
+        }
+
+        // ====================================
+        //  DRAWING FUNCTIONS
         // ====================================
         function drawSky() {
           const w = G.W;
           const h = G.H;
-          let grd;
 
           // ★ URA MODE BACKGROUNDS
           if (isUraMode) {
@@ -1249,7 +1433,6 @@
 
             if (uraImg) {
               ctx.drawImage(uraImg, 0, 0, w, h);
-              // Optional: Add some flickering glitch effect
               if (t % 60 < 2) {
                 ctx.fillStyle = 'rgba(255, 0, 0, 0.1)';
                 ctx.fillRect(0, 0, w, h);
@@ -1259,34 +1442,23 @@
           }
 
           // --- STAGE 1: MORNING (朝) ---
-
           if (currentStage.id === 1) {
             if (bgSkyImageLoaded) {
-              // Sky Parallax (Scrolls slowly)
               const skyScroll = (t * 0.2) % w;
-              // Draw enough copies to cover width + scroll
-              // Since w is screen width, drawing 2 is enough if image width >= screen width
-              // But if image width < screen width, we need more logic.
-              // Assuming bgSkyImage.width matches G.W (180) for this design.
               ctx.drawImage(bgSkyImage, 0, 0, bgSkyImage.width, bgSkyImage.height, -skyScroll, 0, w, h);
               ctx.drawImage(bgSkyImage, 0, 0, bgSkyImage.width, bgSkyImage.height, w - skyScroll, 0, w, h);
               if (skyScroll > 0) ctx.drawImage(bgSkyImage, 0, 0, bgSkyImage.width, bgSkyImage.height, (w * 2) - skyScroll, 0, w, h);
             } else {
-              // Fallback gradient
-              grd = ctx.createLinearGradient(0, 0, 0, h);
-              grd.addColorStop(0, '#60A5FA');
-              grd.addColorStop(1, '#E0F2FE');
-              ctx.fillStyle = grd;
+              ctx.fillStyle = SKY_GRADS[1];
               ctx.fillRect(0, 0, w, h);
             }
 
-
             // Parallax Mountains (Far)
-            ctx.fillStyle = '#93C5FD'; // Light Blue
+            ctx.fillStyle = '#93C5FD';
             const mountSpeed = player.bg * 0.1;
             ctx.beginPath();
             ctx.moveTo(0, h);
-            for (let x = 0; x <= w; x += 10) {
+            for (let x = 0; x <= w; x += 12) {
               const mHeight = 30 + Math.sin((x + mountSpeed) * 0.02) * 15;
               ctx.lineTo(x, h - mHeight);
             }
@@ -1294,7 +1466,7 @@
             ctx.fill();
 
             // Parallax Mountains (Near)
-            ctx.fillStyle = '#60A5FA'; // Darker Blue
+            ctx.fillStyle = '#60A5FA';
             const mountSpeed2 = player.bg * 0.2;
             ctx.beginPath();
             ctx.moveTo(0, h);
@@ -1308,16 +1480,12 @@
 
           // --- STAGE 2: NOON (昼) ---
           else if (currentStage.id === 2) {
-            if (!isUraMode && bgNoonOfficeImage.naturalWidth) {
+            if (!isUraMode && bgNoonOfficeImageLoaded) {
               ctx.drawImage(bgNoonOfficeImage, 0, 0, 360, officeFloorRow, 0, 0, w, G.GROUND);
               return;
             }
 
-            grd = ctx.createLinearGradient(0, 0, 0, h);
-            grd.addColorStop(0, '#3A84BD');
-            grd.addColorStop(0.55, '#8CCBE0');
-            grd.addColorStop(1, '#E5E9BD');
-            ctx.fillStyle = grd;
+            ctx.fillStyle = SKY_GRADS[2];
             ctx.fillRect(0, 0, w, h);
 
             // Soft midday sun and stepped cloud banks.
@@ -1339,10 +1507,10 @@
             }
 
             // Distant ridges scroll more slowly than the streets below.
+            ctx.fillStyle = '#93BEB4';
             for (let x = 0; x < w; x += 2) {
               const distance = (x + player.bg * 0.09) * 0.033;
               const ridge = Math.floor(h - 54 + Math.sin(distance) * 9 + Math.sin(distance * 2.6) * 4);
-              ctx.fillStyle = '#93BEB4';
               ctx.fillRect(x, ridge, 2, h - ridge);
             }
 
@@ -1376,11 +1544,7 @@
 
           // --- STAGE 3: NIGHT (夜) ---
           else if (currentStage.id === 3) {
-            // Sky Gradient
-            grd = ctx.createLinearGradient(0, 0, 0, h);
-            grd.addColorStop(0, '#020617');
-            grd.addColorStop(1, '#172554');
-            ctx.fillStyle = grd;
+            ctx.fillStyle = SKY_GRADS[3];
             ctx.fillRect(0, 0, w, h);
 
             // Moon
@@ -1389,69 +1553,58 @@
             ctx.arc(w * 0.15, h * 0.2, 18, 0, Math.PI * 2);
             ctx.fill();
 
-            // Stars
+            // Stars (穏やかな瞬き)
             ctx.fillStyle = '#FFFFFF';
-            for (let i = 0; i < 30; i++) {
-              if ((i * 13 + t) % 50 < 25) {
-                const sx = (i * 67) % w;
-                const sy = (i * 93) % (h / 2);
-                ctx.fillRect(sx, sy, 1, 1);
+            for (let i = 0; i < NIGHT_STARS.length; i++) {
+              const st = NIGHT_STARS[i];
+              if (((t + st.phase) % st.period) < st.period * 0.75) {
+                ctx.fillRect(st.x, st.y, 1, 1);
               }
             }
 
-            // Cityscape
-            const lightSpeed = player.speed * 0.5;
-            for (let i = 0; i < 8; i++) {
-              let bw = 24 + (i * 6);
-              let bh = 60 + (i * 12);
-              let bx = ((i * 70 + player.bg * lightSpeed * 0.15) % (w + 100)) - 50;
-              if (bx < -bw) bx += w + 100;
-              let by = G.GROUND + 1 - bh;
+            // Cityscape (左方向スクロール＆落ち着いた窓明かり)
+            const cityScroll = player.bg * 0.18;
+            for (let i = 0; i < NIGHT_BUILDINGS.length; i++) {
+              const b = NIGHT_BUILDINGS[i];
+              const bx = ((b.baseX - cityScroll) % NIGHT_CITY_WRAP + NIGHT_CITY_WRAP) % NIGHT_CITY_WRAP - 50;
+              if (bx > w || bx + b.bw < 0) continue;
+              const drawX = bx | 0;
 
-              // Building Body Gradient
-              let bGrd = ctx.createLinearGradient(0, by, 0, by + bh);
-              bGrd.addColorStop(0, '#1E3A8A');
-              bGrd.addColorStop(1, '#172554');
-              ctx.fillStyle = bGrd;
-              ctx.fillRect(bx, by, bw, bh);
+              ctx.fillStyle = b.grad;
+              ctx.fillRect(drawX, b.by, b.bw, b.bh);
 
-              // Windows
-              ctx.fillStyle = '#FEF3C7'; // Warm Light
-              for (let wX = 4; wX < bw - 4; wX += 6) {
-                for (let wY = 6; wY < bh - 6; wY += 8) {
-                  if (Math.random() > 0.3 || (Math.floor((bx * by * wX * wY + t / 10)) % 10 < 3)) {
-                    ctx.fillRect(bx + wX, by + wY, 3, 5);
-                  }
-                }
+              const wins = b.windows;
+              for (let j = 0; j < wins.length; j++) {
+                const win = wins[j];
+                if (win.slowBlink && ((t + win.phase) % win.period) < win.period * 0.35) continue;
+                ctx.fillStyle = win.warm ? '#FEF3C7' : '#BAE6FD';
+                ctx.fillRect(drawX + win.x, b.by + win.y, 3, 5);
               }
             }
           }
 
           // --- STAGE 4: INNER (内面) ---
           else if (currentStage.id === 4) {
-            // Anxiety Gradient
-            grd = ctx.createLinearGradient(0, 0, 0, h);
-            grd.addColorStop(0, '#2E1065');
-            grd.addColorStop(1, '#000000');
-            ctx.fillStyle = grd;
+            ctx.fillStyle = SKY_GRADS[4];
             ctx.fillRect(0, 0, w, h);
 
-            // Vortex / Grid Effect
+            // Vortex / Grid Effect (事前計算テーブルで軽量化)
             ctx.strokeStyle = 'rgba(168, 85, 247, 0.3)';
             ctx.lineWidth = 1;
             const cx = w / 2;
             const cy = h / 2;
             const offset = (t * 2) % 20;
+            const tPhase = t * 0.05;
 
             for (let r = 0; r < 200; r += 20) {
               ctx.beginPath();
-              let radius = r + offset;
-              // Warping circle
-              for (let a = 0; a <= Math.PI * 2; a += 0.1) {
-                let warp = Math.sin(a * 5 + t * 0.05) * 5;
-                let rx = cx + Math.cos(a) * (radius + warp);
-                let ry = cy + Math.sin(a) * (radius + warp);
-                if (a === 0) ctx.moveTo(rx, ry);
+              const radius = r + offset;
+              for (let i = 0; i < VORTEX_ANGLES.length; i++) {
+                const ang = VORTEX_ANGLES[i];
+                const rr = radius + Math.sin(ang.a5 + tPhase) * 5;
+                const rx = cx + ang.cos * rr;
+                const ry = cy + ang.sin * rr;
+                if (i === 0) ctx.moveTo(rx, ry);
                 else ctx.lineTo(rx, ry);
               }
               ctx.closePath();
@@ -1461,16 +1614,12 @@
 
           // --- STAGE 5: BOSS (決戦) ---
           else if (currentStage.id === 5) {
-            // Menacing Gradient
-            grd = ctx.createLinearGradient(0, 0, 0, h);
-            grd.addColorStop(0, '#450A0A');
-            grd.addColorStop(1, '#000000');
-            ctx.fillStyle = grd;
+            ctx.fillStyle = SKY_GRADS[5];
             ctx.fillRect(0, 0, w, h);
 
-            // Lightning (Random Flash)
-            if (Math.random() < 0.02) {
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            // Lightning (固定周期ベースでフレームレート非依存)
+            if ((t * 17) % 197 === 0 || (t * 31) % 263 === 0) {
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
               ctx.fillRect(0, 0, w, h);
             }
           }
@@ -1488,7 +1637,7 @@
             return;
           }
 
-          if (!isUraMode && currentStage.id === 2 && bgNoonOfficeImage.naturalWidth) {
+          if (!isUraMode && currentStage.id === 2 && bgNoonOfficeImageLoaded) {
             const gx = -Math.floor(player.bg % w);
             for (let x = gx; x < w; x += w) {
               ctx.drawImage(bgNoonOfficeImage, 0, officeFloorRow, 360, 360 - officeFloorRow, x, G.GROUND, w, h - G.GROUND);
@@ -1497,7 +1646,6 @@
           }
 
           if (currentStage.id === 2 && bgNoonGroundImageLoaded) {
-            // Detailed Ground for Stage 2
             const gx = -(player.bg % w);
             ctx.drawImage(bgNoonGroundImage, gx, G.GROUND, w, h - G.GROUND);
             ctx.drawImage(bgNoonGroundImage, gx + w, G.GROUND, w, h - G.GROUND);
@@ -1507,18 +1655,11 @@
           const groundY = G.GROUND;
 
           // ★ STAGE 1 - Pixel Art Ground
-          // ★ STAGE 1 - Pixel Art Ground
           if (bgGroundImageLoaded && currentStage.id === 1) {
             const groundH = h - groundY;
-            // Preserving Aspect Ratio:
-            // If the ground height on screen (groundH) differs from image height,
-            // we must scale the width proportionally so pixels remain square.
             const scale = groundH / bgGroundImage.height;
             const drawnW = bgGroundImage.width * scale;
-
             const offset = Math.floor(player.bg % drawnW);
-
-            // Calculate tiles needed based on the SCALED width
             const tilesNeeded = Math.ceil(w / drawnW) + 1;
 
             for (let i = 0; i < tilesNeeded; i++) {
@@ -1527,30 +1668,18 @@
             return;
           }
 
-          // Ground Side Gradient (Cross-section)
-          let gGrd = ctx.createLinearGradient(0, groundY, 0, h);
+          // Cached Ground Gradient
+          if (currentStage.id <= 2) ctx.fillStyle = GROUND_GRADS.grass;
+          else if (currentStage.id === 3) ctx.fillStyle = GROUND_GRADS.night;
+          else if (currentStage.id === 4) ctx.fillStyle = GROUND_GRADS.inner;
+          else ctx.fillStyle = GROUND_GRADS.boss;
 
-          if (currentStage.id <= 2) { // Morning/Noon (Grass/Dirt)
-            gGrd.addColorStop(0, '#5D4037');
-            gGrd.addColorStop(1, '#3E2723');
-          } else if (currentStage.id === 3) { // Night (Concrete)
-            gGrd.addColorStop(0, '#374151');
-            gGrd.addColorStop(1, '#111827');
-          } else if (currentStage.id === 4) { // Inner (Grid/Abstract)
-            gGrd.addColorStop(0, '#4C1D95');
-            gGrd.addColorStop(1, '#2E1065');
-          } else { // Boss (Dark Rock)
-            gGrd.addColorStop(0, '#1F2937');
-            gGrd.addColorStop(1, '#000000');
-          }
-
-          ctx.fillStyle = gGrd;
           ctx.fillRect(0, groundY, w, h - groundY);
 
           // Surface Top Border
-          ctx.fillStyle = (currentStage.id <= 2) ? '#65A30D' : '#9CA3AF'; // Bright Grass or Grey Edge
-          if (currentStage.id === 4) ctx.fillStyle = '#8B5CF6'; // Purple Edge
-          if (currentStage.id === 5) ctx.fillStyle = '#DC2626'; // Red Edge
+          ctx.fillStyle = (currentStage.id <= 2) ? '#65A30D' : '#9CA3AF';
+          if (currentStage.id === 4) ctx.fillStyle = '#8B5CF6';
+          if (currentStage.id === 5) ctx.fillStyle = '#DC2626';
 
           ctx.fillRect(0, groundY, w, 2);
 
@@ -1558,7 +1687,7 @@
           const speed = player.bg;
 
           if (currentStage.id <= 2) { // Grass Tufts
-            ctx.fillStyle = '#4D7C0F'; // Darker Grass
+            ctx.fillStyle = '#4D7C0F';
             for (let x = 0; x < w; x += 30) {
               let dx = (x - speed) % (w + 30);
               if (dx < -30) dx += w + 30;
@@ -1588,15 +1717,14 @@
         function drawShadow(x, y, w) {
           ctx.fillStyle = 'rgba(0,0,0,0.3)';
           ctx.beginPath();
-          // Use ellipse to avoid save/restore/scale overhead
           ctx.ellipse(x, y, w, w * 0.3, 0, 0, Math.PI * 2);
           ctx.fill();
         }
 
         function drawMoai() {
-          // キャラクター切り替え
           const isGold = (player.goldTimer > 0);
           const isMark2 = (selectedChar === 'mark2');
+          const isInvincible = (player.invincibleTimer > 0 && !isGold);
           let useImg = isMark2 ? moaiMark2Image : moaiImage;
           if (isGold) useImg = moaiGoldImage;
 
@@ -1605,34 +1733,43 @@
 
           const x = player.x;
           const y = player.y;
-          
-          // 発射時の反動アニメーション (Gold中は反動なし)
+
           const shootKick = isGold ? 0 : Math.sin(player.shootT * 0.5) * 5;
-          const bob = (Math.sin(player.bob) * 1.5) - shootKick; 
-          
-          // Mark2は少し大きめ (GoldもMark2ベース)
+          const bob = (Math.sin(player.bob) * 1.5) - shootKick;
+
           const frameWidth = (isMark2 || isGold) ? 38 : 32;
           const frameHeight = (isMark2 || isGold) ? 52 : 48;
 
-          const drawX = x - frameWidth / 2 - (player.shootT > 0 && !isGold ? 2 : 0); 
+          const drawX = x - frameWidth / 2 - (player.shootT > 0 && !isGold ? 2 : 0);
           const drawY = y - frameHeight + bob;
 
           ctx.save();
-          // ゴールドオーラ演出
+          // 軽量ゴールドオーラ演出（shadowBlur を使わず多層楕円で表現）
           if (isGold) {
-            ctx.shadowBlur = 15 + Math.sin(t * 0.2) * 10;
-            ctx.shadowColor = '#FFD700';
-            // 点滅による警告 (残り2秒以下)
+            const pulse = Math.sin(t * 0.25) * 3;
+            ctx.fillStyle = 'rgba(255, 215, 0, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(drawX + frameWidth / 2, drawY + frameHeight / 2, frameWidth * 0.65 + pulse, frameHeight * 0.58 + pulse, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255, 245, 160, 0.18)';
+            ctx.beginPath();
+            ctx.ellipse(drawX + frameWidth / 2, drawY + frameHeight / 2, frameWidth * 0.45 + pulse * 0.5, frameHeight * 0.42 + pulse * 0.5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
             if (player.goldTimer < 120 && Math.floor(t / 5) % 2 === 0) {
               ctx.globalAlpha = 0.5;
             }
+          } else if (isInvincible) {
+            // ★ 被弾後の無敵時間点滅
+            if (Math.floor(player.invincibleTimer / 4) % 2 === 0) {
+              ctx.globalAlpha = 0.3;
+            }
           }
 
-          // 撃った瞬間に少しのけぞる
           if (player.shootT > 0 && !isGold) {
-            ctx.translate(drawX + frameWidth/2, drawY + frameHeight);
-            ctx.rotate(-0.1); 
-            ctx.translate(-(drawX + frameWidth/2), -(drawY + frameHeight));
+            ctx.translate(drawX + frameWidth / 2, drawY + frameHeight);
+            ctx.rotate(-0.1);
+            ctx.translate(-(drawX + frameWidth / 2), -(drawY + frameHeight));
           }
 
           ctx.drawImage(
@@ -1650,21 +1787,21 @@
             ctx.fillRect(dustX - 4, dustY, 4, 2);
             ctx.fillRect(dustX - 8, dustY + 2, 2, 2);
 
-            // Mark2 / Gold のブースター排気エフェクト
             if (isMark2 || isGold) {
               const ex = drawX + (player.shootT > 0 && !isGold ? -2 : 0) + frameWidth * 0.8;
               const ey = drawY + frameHeight * 0.3;
               ctx.fillStyle = isGold ? `rgba(255, 255, 100, ${0.6 + Math.sin(t * 0.4) * 0.4})` : `rgba(100, 180, 255, ${0.4 + Math.sin(t * 0.3) * 0.3})`;
-              ctx.fillRect(ex, ey, isGold ? 5 : 3, 2 + Math.floor(Math.random() * 5));
-              ctx.fillRect(ex + 4, ey - 1, isGold ? 5 : 3, 2 + Math.floor(Math.random() * 5));
+              const flameH1 = 2 + ((t * 3) % 5);
+              const flameH2 = 2 + ((t * 5 + 2) % 5);
+              ctx.fillRect(ex, ey, isGold ? 5 : 3, flameH1);
+              ctx.fillRect(ex + 4, ey - 1, isGold ? 5 : 3, flameH2);
             }
           }
         }
 
         function drawBottle(it) {
           if (it.taken) return;
-          
-          // Check if image is loaded, otherwise fallback
+
           if (!yogurtImageLoaded) {
             ctx.fillStyle = it.type === 'Gold' ? '#FFD700' : '#3b82f6';
             ctx.fillRect(it.x - 7, it.y - 10, 14, 20);
@@ -1674,23 +1811,23 @@
           const x = (it.x - 8) | 0;
           const y = (it.y - 30) | 0;
 
-          // Select Image
           let useImg = yogurtImage;
           const isGold = (it.type === 'Gold');
 
           if (isGold && goldItemImageLoaded) {
             useImg = goldItemImage;
-            // 黄金のオーラ演出
-            ctx.save();
-            ctx.shadowBlur = 15;
-            ctx.shadowColor = '#FFD700';
-            ctx.drawImage(useImg, 0, 0, useImg.width, useImg.height, x - 4, y - 4, 40, 40); // 少し大きく
-            ctx.restore();
+            // 軽量な黄金オーラ演出（shadowBlur 撤廃）
+            const pulse = Math.sin(t * 0.2) * 2;
+            ctx.fillStyle = 'rgba(255, 215, 0, 0.25)';
+            ctx.beginPath();
+            ctx.arc(x + 16, y + 16, 20 + pulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.drawImage(useImg, 0, 0, useImg.width, useImg.height, x - 4, y - 4, 40, 40);
             return;
           } else if (it.score === 20 && yogurt2ImageLoaded) {
-            useImg = yogurt2Image; // Red (Strawberry)
+            useImg = yogurt2Image;
           } else if (it.heal && yogurt3ImageLoaded) {
-            useImg = yogurt3Image; // Yellow (Heal)
+            useImg = yogurt3Image;
           }
 
           ctx.drawImage(useImg, 0, 0, useImg.width, useImg.height, x, y, 32, 32);
@@ -1700,14 +1837,15 @@
         // ★ MoaiShot (モアイ弾) の描画
         function drawMoaiShot(s) {
           if (s.type === 'CelerySpit') {
-            // 緑の何か（毒液）
-            ctx.fillStyle = '#22c55e';
-            ctx.shadowBlur = 8;
-            ctx.shadowColor = '#4ade80';
+            // 緑の何か（軽量グロー表現）
+            ctx.fillStyle = 'rgba(74, 222, 128, 0.35)';
             ctx.beginPath();
-            ctx.arc(s.x, s.y, 4, 0, 6.28);
+            ctx.arc(s.x, s.y, 6.5, 0, Math.PI * 2);
             ctx.fill();
-            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#22c55e';
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, 4, 0, Math.PI * 2);
+            ctx.fill();
             return;
           }
           if (!moaiShotImageLoaded) return;
@@ -2106,7 +2244,7 @@
           ctx.globalAlpha = 1; // 元に戻す
         }
 
-        // 敵名タグの描画関数 (省略)
+        // 敵名タグの描画関数 (オフスクリーンキャッシュで高速化)
         function drawNameTag(d) {
           let name = d.type;
           if (name === 'Company') name = '会社';
@@ -2120,39 +2258,31 @@
           if (name === 'MiniAuthor') return;
 
           const yOffset = (d.type === 'Tax') ? 40 : 30;
-          const yPos = d.y - yOffset;
-
-          ctx.textAlign = 'center';
-          if (d.type === 'GlitchCube' || d.type === 'ShadowEye') {
-            ctx.font = '7px "Press Start 2P"';
-          } else {
-            ctx.font = '10px "Press Start 2P"';
-          }
-
-          // Cheap shadow (offset draw) instead of expensive strokeText
-          ctx.fillStyle = '#000';
-          ctx.fillText(name, d.x + 1, yPos + 1);
-          ctx.fillText(name, d.x + 1, yPos - 1);
-          ctx.fillText(name, d.x - 1, yPos + 1);
-          ctx.fillText(name, d.x - 1, yPos - 1);
-
-          ctx.fillStyle = '#fff';
-          ctx.fillText(name, d.x, yPos);
+          const yPos = (d.y - yOffset) | 0;
+          const isSmall = (d.type === 'GlitchCube' || d.type === 'ShadowEye');
+          const tag = getNameTagSprite(name, isSmall);
+          ctx.drawImage(tag.canvas, (d.x - tag.w / 2) | 0, (yPos - tag.h / 2) | 0, tag.w, tag.h);
         }
 
 
         // ====================================
-        //  LOGIC
+        //  LOGIC
         // ====================================
-        function initGame() { // 省略
+        function initGame() {
           state = 'START';
           score = 0;
           lives = 10;
           stageIndex = 0;
-          isUraMode = false; // 通常はオフ
+          isUraMode = false;
+          player.invincibleTimer = 0;
+          player.goldTimer = 0;
+          damageFlashTimer = 0;
+          shakeTimer = 0;
+          goldTransformationTimer = 0;
 
           startEl.style.display = 'flex';
           overEl.style.display = 'none';
+          syncHud(true);
         }
 
         function loadStage(idx) { // ステージ開始時の初期化
@@ -2170,6 +2300,9 @@
           player.onG = true;
           player.speed = currentStage.speed;
           player.bg = 0;
+          player.invincibleTimer = 0;
+          damageFlashTimer = 0;
+          shakeTimer = 0;
           stopMeetingCall();
           lastMeetingCall = -Infinity;
           officePhoneFrame = 0;
@@ -2201,6 +2334,7 @@
           } else {
             boss.active = false;
           }
+          syncHud(true);
           stopBgm();
           updateBgmSequencer();
         }
@@ -2333,9 +2467,13 @@
         // ====================================
 
         function damagePlayer(amount) {
-          if (state !== 'PLAY' || player.goldTimer > 0) return; // ゴールド中は無敵
+          if (state !== 'PLAY' || player.goldTimer > 0 || player.invincibleTimer > 0) return; // ゴールド中・被弾後無敵中は無効
           lives -= amount;
+          player.invincibleTimer = INVINCIBLE_DURATION;
+          damageFlashTimer = 14;
+          shakeTimer = 10;
           beep(100, 0.2, 'sawtooth', 0.3);
+          syncHud();
 
           if (lives <= 0) {
             triggerGameOver();
@@ -2428,6 +2566,7 @@
           if (shootCooldown > 0) shootCooldown--;
           if (player.shootT > 0) player.shootT--;
           if (player.goldTimer > 0) player.goldTimer--;
+          if (player.invincibleTimer > 0) player.invincibleTimer--;
 
           const previousDistance = player.bg;
           player.bg += player.speed;
@@ -2685,7 +2824,7 @@
           for (let i = meetingPapers.length - 1; i >= 0; i--) {
             const paper = meetingPapers[i];
             paper.x -= player.speed + 1.7;
-            if (Math.abs(paper.x - player.x) < 9 && player.y > G.GROUND - 16) {
+            if (player.invincibleTimer <= 0 && Math.abs(paper.x - player.x) < 9 && player.y > G.GROUND - 16) {
               meetingPapers.splice(i, 1);
               damagePlayer(1);
               if (state !== 'PLAY') return;
@@ -2814,8 +2953,8 @@
               d.y += d.vy;
             }
 
-            // 当たり判定
-            if (!d.hit) {
+            // 当たり判定 (無敵時間中はすり抜け)
+            if (!d.hit && player.invincibleTimer <= 0) {
               let hit = false;
               let collisionRadius = 12;
               let collisionOffsetY = 16;
@@ -2831,7 +2970,7 @@
               } else if (d.type === 'Meeting' || d.type === 'Work') { // 打ち合わせ/仕事 - 地上固定
                 collisionRadius = 20;
                 collisionOffsetY = 16;
-              } else if (d.type === 'Celery') { // 生セロリ - 地上固定 
+              } else if (d.type === 'Celery') { // 生セロリ - 地上固定 
                 collisionRadius = 20; // 修正済み
                 collisionOffsetY = 16;
               } else if (d.type === 'Anxiety') { // 将来の不安 (Mine)
@@ -2911,7 +3050,7 @@
               beep(1200, 0.03, 'sine', 0.1); // ピキーンという回復音
             }
 
-            if (Math.abs(s.x - player.x) < 10 && Math.abs(s.y - player.y + 16) < 16) {
+            if (player.invincibleTimer <= 0 && Math.abs(s.x - player.x) < 10 && Math.abs(s.y - player.y + 16) < 16) {
               damagePlayer(1);
               bossShots.splice(i, 1);
             }
@@ -2930,35 +3069,14 @@
               nextStageIndex = stageIndex + 1; // 次のステージを記録
               state = 'CLEAR'; // ★ CLEAR状態に移行
               t = 0; // タイマーをリセットして演出時間を計測
+              syncHud();
               playFanfare();
               return;
             }
           }
 
-          // Note: Game Over check is now handled inside damagePlayer()
-
-          // Update UI (省略)
-          scEl.textContent = score;
-          ammoDisplayEl.textContent = `🍼 ${player.ammo}`;
-          // Hearts visual + Number
-          lfHeartsEl.textContent = '💛'.repeat(Math.max(0, lives));
-          lfNumEl.textContent = lives;
-
-          const shotBtnEl = document.getElementById('shot');
-          if (shotBtnEl) {
-            const isMark2 = (selectedChar === 'mark2');
-            const isGold = (player.goldTimer > 0);
-            const canShootMark1 = (currentStage && currentStage.boss && boss && boss.active);
-            const canShoot = (isGold || isMark2 || canShootMark1);
-
-            if (canShoot) {
-              shotBtnEl.classList.remove('locked-btn');
-              shotBtnEl.innerHTML = 'SHOT';
-            } else {
-              shotBtnEl.classList.add('locked-btn');
-              shotBtnEl.innerHTML = '🔒 SHOT';
-            }
-          }
+          // Update UI (値変化時のみDOM更新)
+          syncHud();
         }
 
         // ステージクリア後の更新ロジック
@@ -3029,24 +3147,61 @@
 
 
         // ====================================
-        //  MAIN LOOP
+        //  MAIN LOOP (60FPS固定タイムステップ + 描画分離)
         // ====================================
-        const stageTestNotice = document.getElementById('stage-test-notice');
+        const FIXED_FPS = 60;
+        const FIXED_STEP = 1000 / FIXED_FPS;
+        const MAX_FRAME_DELTA = 100; // タブ復帰や極端な遅延時の暴走防止
+        const MAX_UPDATE_STEPS = 4;  // 低FPS端末でのスパイラル・オブ・デス防止
+        let lastFrameTime = 0;
+        let frameAccumulator = 0;
 
-        function loop() {
-          ctx.clearRect(0, 0, G.W, G.H);
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) {
+            lastFrameTime = 0;
+            frameAccumulator = 0;
+          }
+        });
+
+        function updateStep() {
+          if (goldTransformationTimer > 0) goldTransformationTimer--;
+          if (damageFlashTimer > 0) damageFlashTimer--;
+          if (shakeTimer > 0) shakeTimer--;
+
+          if (state === 'PLAY') updatePlay();
+          else if (state === 'CLEAR') updateClear();
+          else if (state === 'TRANSITION') updateTransition();
+          else if (state === 'TITLE') updateTitle();
+          else if (state === 'ENDING') updateEnding();
+
+          syncHud();
+        }
+
+        function renderFrame() {
+          if (shakeTimer > 0) {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, G.W, G.H);
+          }
+          ctx.save();
+          // 被弾時の軽い画面シェイク
+          if (shakeTimer > 0) {
+            const mag = shakeTimer > 5 ? 2 : 1;
+            const sx = ((shakeTimer % 2 === 0) ? mag : -mag);
+            const sy = ((shakeTimer % 3 === 0) ? mag : -mag);
+            ctx.translate(sx, sy);
+          }
 
           // Include START (for background) and OVER (for background behind game over)
           if (state === 'PLAY' || state === 'CLEAR' || state === 'TRANSITION' || state === 'TITLE' || state === 'ENDING' || state === 'OVER') {
             drawSky();
             drawGround();
             drawLunchPlatforms();
-            
-            items.forEach(drawBottle);
+
+            for (let i = 0; i < items.length; i++) drawBottle(items[i]);
 
             // Draw Shadows & Obstacles
-            obstacles.forEach(d => {
-              // Shadow Logic
+            for (let i = 0; i < obstacles.length; i++) {
+              const d = obstacles[i];
               let sw = 0;
               if (d.type === 'Insect' || d.type === 'DiveInsect') sw = 8;
               else if (d.type === 'Tax') sw = 18;
@@ -3068,23 +3223,25 @@
               else if (d.type === 'MiniAuthor') drawMiniAuthor(d);
               else if (d.type === 'GlitchCube') drawGlitchCube(d);
               else if (d.type === 'ShadowEye') drawShadowEye(d);
-            });
+            }
 
             drawShadow(player.x, G.GROUND, 12);
             drawMoai();
 
-            bullets.forEach(b => {
+            for (let i = 0; i < bullets.length; i++) {
+              const b = bullets[i];
               if (b.type === 'Laser') {
-                // 黄金レーザーの描画
+                // 黄金レーザー（shadowBlur を使わず二重矩形で軽量発光）
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                ctx.fillRect(b.x - 22, b.y - 6, 44, 12);
                 ctx.fillStyle = '#FFD700';
-                ctx.shadowBlur = 10;
-                ctx.shadowColor = '#FFF';
                 ctx.fillRect(b.x - 20, b.y - 4, 40, 8);
-                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#FFFBEB';
+                ctx.fillRect(b.x - 18, b.y - 1.5, 36, 3);
               } else {
                 ctx.save();
                 ctx.translate(b.x, b.y);
-                ctx.rotate(Math.PI / 2); // 90 degrees clockwise
+                ctx.rotate(Math.PI / 2);
 
                 if (yogurtImageLoaded) {
                   ctx.drawImage(yogurtImage, 0, 0, yogurtImage.width, yogurtImage.height, -12, -12, 24, 24);
@@ -3096,17 +3253,17 @@
                 }
                 ctx.restore();
               }
-            });
+            }
 
             if (currentStage.boss && boss.active) {
               drawBoss();
             }
-            bossShots.forEach(drawMoaiShot);
-            meetingPapers.forEach(drawMeetingPaper);
+            for (let i = 0; i < bossShots.length; i++) drawMoaiShot(bossShots[i]);
+            for (let i = 0; i < meetingPapers.length; i++) drawMeetingPaper(meetingPapers[i]);
 
             // ★ 敵名タグの描画
             if (state === 'PLAY' || state === 'CLEAR' || state === 'TITLE') {
-              obstacles.forEach(drawNameTag);
+              for (let i = 0; i < obstacles.length; i++) drawNameTag(obstacles[i]);
             }
 
             // ★ ボス名タグの描画
@@ -3114,31 +3271,16 @@
               drawBossNameTag();
             }
 
-
-            // ★ 状態ごとの更新と描画オーバーレイ
-            if (state === 'PLAY') updatePlay();
-            else if (state === 'CLEAR') {
-              drawClear();
-              updateClear();
-            }
-            else if (state === 'TRANSITION') {
-              drawTransition();
-              updateTransition();
-            }
-            else if (state === 'TITLE') {
-              drawTitle();
-              updateTitle();
-            }
-            else if (state === 'OVER') {
-              drawGameOver();
-              // No update function needed unless we want animations
-            }
+            // ★ 状態ごとのオーバーレイ描画
+            if (state === 'CLEAR') drawClear();
+            else if (state === 'TRANSITION') drawTransition();
+            else if (state === 'TITLE') drawTitle();
+            else if (state === 'OVER') drawGameOver();
             else if (state === 'ENDING') {
               ctx.fillStyle = 'rgba(0,0,0,0.7)';
               ctx.fillRect(0, 0, G.W, G.H);
 
-              // ★ エンドロール描画ロジックの実行
-              ctx.font = '8px "Press Start 2P", "DotGothic16"'; // Added Japanese fallback
+              ctx.font = '8px "Press Start 2P", "DotGothic16"';
               ctx.textAlign = 'center';
 
               const textHeight = 16;
@@ -3147,79 +3289,90 @@
               const codeSectionReached = endScrollY + SECRET_CODE_START_INDEX * textHeight <= (G.H / 2 - textHeight * 1.5);
 
               if (codeSectionReached && t < SECRET_CODE_DURATION) {
-                // 停止中。エンドロールの y 座標を固定
                 const targetY = G.H / 2 - textHeight * 1.5;
                 currentScrollY = targetY - SECRET_CODE_START_INDEX * textHeight;
 
-                // 金色のオーラを描画 (t を使用してアニメーション)
                 const flash = Math.sin(t * 0.1) * 0.1 + 0.1;
                 ctx.fillStyle = `rgba(255, 215, 0, ${flash})`;
                 ctx.fillRect(0, 0, G.W, G.H);
               }
 
-              CREDITS.forEach((line, i) => {
-                let y = currentScrollY + i * textHeight;
+              for (let i = 0; i < CREDITS.length; i++) {
+                const line = CREDITS[i];
+                const y = currentScrollY + i * textHeight;
 
-                if (y > -textHeight && y < G.H + textHeight) { // 画面内にあるかチェック
-
-                  // ★★★ YOGURTLOVE の行 (Index 16) のみ強調されるように修正 ★★★
+                if (y > -textHeight && y < G.H + textHeight) {
                   if (line.trim() === "YOGURTLOVE") {
                     const goldFlash = (Math.sin(t * 0.2) * 0.5) + 0.5;
-
-                    // スタイル設定（YOGURTLOVE専用）
-                    ctx.fillStyle = `rgba(255, 215, 0, ${goldFlash})`; // 金色に点滅
+                    ctx.fillStyle = `rgba(255, 215, 0, ${goldFlash})`;
                     ctx.font = '10px "Press Start 2P", "DotGothic16"';
                     ctx.lineWidth = 3;
-                    ctx.strokeStyle = `rgba(255, 215, 0, 0.5)`;
+                    ctx.strokeStyle = 'rgba(255, 215, 0, 0.5)';
                   } else {
-                    // デフォルトスタイルに戻す
                     ctx.fillStyle = '#fff';
                     ctx.font = '8px "Press Start 2P", "DotGothic16"';
                     ctx.lineWidth = 1;
                     ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
                   }
 
-                  ctx.strokeText(line, G.W / 2, y); // アウトライン
+                  ctx.strokeText(line, G.W / 2, y);
                   ctx.fillText(line, G.W / 2, y);
                 }
-              });
-
-              // ★ スクロールロジックの実行
-              updateEnding();
+              }
             }
           } else {
             drawSky();
             drawGround();
           }
 
-          // ★ 黄金変身演出
+          ctx.restore();
+
+          // ★ 被弾時の赤いフラッシュ演出
+          if (damageFlashTimer > 0) {
+            ctx.fillStyle = `rgba(239, 68, 68, ${(damageFlashTimer / 14) * 0.35})`;
+            ctx.fillRect(0, 0, G.W, G.H);
+          }
+
+          // ★ 黄金変身演出（タイマー減算は updateStep で実施）
           if (goldTransformationTimer > 0) {
-            goldTransformationTimer--;
-            
-            // 画面フラッシュ
             ctx.fillStyle = `rgba(255, 215, 0, ${goldTransformationTimer / 60})`;
             ctx.fillRect(0, 0, G.W, G.H);
-            
-            // 衝撃波
+
             const ringR = (30 - goldTransformationTimer) * 12;
             ctx.strokeStyle = `rgba(255, 255, 255, ${goldTransformationTimer / 30})`;
             ctx.lineWidth = 4;
             ctx.beginPath();
-            ctx.arc(player.x, player.y - 16, ringR, 0, 6.28);
+            ctx.arc(player.x, player.y - 16, ringR, 0, Math.PI * 2);
             ctx.stroke();
 
-            // 特大テキスト
             ctx.textAlign = 'center';
-            ctx.fillStyle = '#fff';
             ctx.font = '16px "Press Start 2P"';
-            ctx.shadowBlur = 10;
-            ctx.shadowColor = '#FFD700';
+            ctx.fillStyle = '#B45309';
+            ctx.fillText('GOLD MODE!', G.W / 2 + 1, G.H / 2 + 1);
+            ctx.fillStyle = '#FFD700';
+            ctx.fillText('GOLD MODE!', G.W / 2 - 1, G.H / 2 - 1);
+            ctx.fillStyle = '#fff';
             ctx.fillText('GOLD MODE!', G.W / 2, G.H / 2);
-            ctx.shadowBlur = 0;
+          }
+        }
+
+        function loop(now) {
+          if (!lastFrameTime) lastFrameTime = now;
+          const delta = Math.min(Math.max(0, now - lastFrameTime), MAX_FRAME_DELTA);
+          lastFrameTime = now;
+          frameAccumulator += delta;
+
+          let steps = 0;
+          while (frameAccumulator >= FIXED_STEP && steps < MAX_UPDATE_STEPS) {
+            updateStep();
+            frameAccumulator -= FIXED_STEP;
+            steps++;
+          }
+          if (steps === MAX_UPDATE_STEPS && frameAccumulator > FIXED_STEP) {
+            frameAccumulator = 0;
           }
 
-          stageTestNotice.hidden = currentStage.id !== 2 || isUraMode
-            || (state !== 'TITLE' && state !== 'PLAY' && state !== 'CLEAR');
+          renderFrame();
           requestAnimationFrame(loop);
         }
 
@@ -3323,7 +3476,7 @@
         // START
         initGame();
         updateMuteUI();
-        loop();
+        requestAnimationFrame(loop);
 
       })();
     </script>
