@@ -1,0 +1,8 @@
+{
+  "projectId": "prj_8vwACkrhmId007Rk5KypV9UnrxYA",
+  "deploymentId": "dpl_7DBFeDb4CwNyx2ibLrG294WaX4hu",
+  "url": "https://moai-cup-creator-room.vercel.app/",
+  "specialRaceUrl": "https://moai-cup-creator-room.vercel.app/?mode=yogurt-ex&course=story",
+  "phase": "Phase 1 playable test",
+  "checks": "10 automated tests; browser start, model display, shot reload, rear ammo decrement and hit message verified"
+}

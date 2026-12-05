@@ -1,0 +1,57 @@
+/* Local EX story scenes: large existing sprite, framed like an 8-bit adventure. */
+#ex-link:has(.talk){padding:20px;background:#090c16}
+#ex-link .talk{display:grid;grid-template-rows:minmax(0,1fr) auto;width:min(620px,100%);height:min(880px,calc(100dvh - 40px));padding:0;border:0;border-radius:0;background:#08080d;box-shadow:0 0 0 2px #4b5267;overflow:hidden;font-family:'DotGothic16',monospace}
+#ex-link .author-portrait{position:relative;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#663443 0,#301728 55%,#151629 100%);border:6px ridge #b5b5ca;border-bottom:0;cursor:pointer}
+#ex-link .author-portrait::after{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0002 0 1px,transparent 1px 4px),linear-gradient(transparent 80%,#08080d99)}
+#ex-link .author-portrait img{position:absolute;width:170%;max-width:none;height:auto;left:-35%;top:0;image-rendering:pixelated;filter:drop-shadow(6px 6px 0 #100d2080)}
+#ex-link .dialogue-box{position:relative;padding:22px 24px 14px;background:#050508;border:6px ridge #b5b5ca;min-height:245px}
+#ex-link .dialogue-box h2{display:inline-block;position:absolute;top:-22px;left:18px;margin:0;padding:0 12px;background:#050508;color:#fff;font:400 20px 'DotGothic16',monospace;letter-spacing:3px}
+#ex-link .dialogue-box p{margin:3px 0 12px;min-height:105px;font:400 clamp(16px,2.9vw,22px)/1.8 'DotGothic16',monospace;letter-spacing:1px;color:#fff;cursor:pointer;text-shadow:1px 1px #8d8b9c}
+#ex-link .dialogue-box .choices{justify-content:flex-end;gap:8px}
+#ex-link .dialogue-box button{position:relative;border:0;background:transparent;color:#fff;border-radius:0;font:400 19px 'DotGothic16',monospace;padding:8px 12px 8px 25px;margin:0;text-shadow:1px 1px #888;min-height:44px}
+#ex-link .dialogue-box button::before{content:'';position:absolute;left:3px;top:50%;transform:translateY(-50%);border-left:8px solid #ffe46a;border-top:5px solid transparent;border-bottom:5px solid transparent;opacity:0}
+#ex-link .dialogue-box button:focus::before,#ex-link .dialogue-box button:hover::before{opacity:1}
+#ex-link .dialogue-box button:focus-visible{outline:1px dashed #ffe46a;outline-offset:0}
+#ex-link .dialogue-hint{display:block;text-align:right;font:12px 'DotGothic16',monospace;letter-spacing:1px;color:#b2aabb;margin-top:5px;visibility:hidden}
+#ex-link .typing .dialogue-hint{visibility:visible}
+#ex-link .dialogue-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(max-width:600px){#ex-link:has(.talk){padding:12px}#ex-link .talk{height:calc(100dvh - 24px)}#ex-link .dialogue-box{padding:20px 15px 10px;min-height:240px}#ex-link .dialogue-box p{font-size:17px;letter-spacing:0;min-height:100px}#ex-link .dialogue-box button{font-size:17px}}
+@media(max-height:520px) and (min-width:600px){#ex-link .talk{width:min(940px,100%);grid-template-columns:45% 55%;grid-template-rows:1fr;height:calc(100dvh - 40px)}#ex-link .author-portrait{border-bottom:6px ridge #b5b5ca;border-right:0}#ex-link .dialogue-box{display:flex;flex-direction:column;justify-content:center}#ex-link .dialogue-box h2{top:12px}#ex-link .dialogue-box p{font-size:18px}}
+@media(prefers-reduced-motion:reduce){#ex-link .author-portrait::after{background:linear-gradient(transparent 85%,#08080d99)}}
+
+#ex-link .author-portrait{background:#050508}
+#ex-link .author-portrait img{width:100%;height:100%;left:0;top:0;object-fit:contain;object-position:center bottom}
+#ex-link .author-portrait button.dialogue-music{position:absolute;top:8px;right:8px;z-index:2;margin:0;padding:7px 9px;min-height:36px;background:#080912b0;color:#d5d0dc;border:1px solid #777080;border-radius:3px;font:12px 'DotGothic16',monospace}
+
+/* Original VS presentation using the game's own characters and palette. */
+#ex-link:has(.ex-versus){background:#05060b;padding:18px}
+#ex-link .ex-versus{position:relative;width:min(1040px,100%);overflow:hidden;border:4px solid #737088;box-shadow:0 0 0 3px #171322;background:#171323;animation:vs-arrive .25s ease-out;font-family:'DotGothic16',monospace}
+#ex-link .versus-heading{position:relative;inset:auto;height:auto;padding:18px 24px;background:linear-gradient(120deg,#211a32,#4c2330);border:0;border-bottom:2px solid #b4a88d;display:flex;flex-direction:column;gap:6px;z-index:1}
+#ex-link .versus-heading small{color:#7ee1cf;letter-spacing:3px;font-size:12px}
+#ex-link .versus-heading strong{font:bold italic clamp(24px,4vw,44px) Impact,sans-serif;letter-spacing:2px;color:#fff1cd}
+#ex-link .versus-arena{height:clamp(270px,47vh,450px);position:relative;display:grid;grid-template-columns:44% 56%;background:repeating-linear-gradient(-25deg,#ffffff06 0 2px,transparent 2px 25px),linear-gradient(110deg,#253b62 0 43%,#d7b86b 43% 44%,#552b42 44%);overflow:hidden}
+#ex-link .versus-hero{position:relative;min-width:0;animation:vs-left .65s cubic-bezier(.2,.8,.3,1) both;display:flex;align-items:center;justify-content:center}
+#ex-link .versus-hero img{width:95%;height:94%;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(8px 8px 0 #090a2055)}
+#ex-link .versus-hero>span{position:absolute;bottom:8px;left:14px;font:bold italic clamp(18px,4vw,34px) Impact,sans-serif;color:#84edff;text-shadow:3px 3px #101223}
+#ex-link .versus-authors{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(2,1fr);gap:7px;padding:20px 16px 20px 28px;animation:vs-right .7s .08s cubic-bezier(.2,.8,.3,1) both}
+#ex-link .versus-author{position:relative;min-width:0;min-height:0;overflow:hidden;background:#25182766;border-bottom:2px solid #c78d77;animation:vs-author .3s calc(.35s + var(--i)*.055s) both}
+#ex-link .versus-author img{position:absolute;width:180%;max-width:none;height:auto;left:-40%;top:0;image-rendering:pixelated}
+#ex-link .versus-author small{position:absolute;bottom:2px;right:3px;color:#ffe9a3;font-size:12px;text-shadow:2px 2px #000}
+#ex-link .versus-mark{position:absolute;left:44%;top:50%;transform:translate(-50%,-50%);font:italic 900 clamp(50px,10vw,110px) Impact,sans-serif;color:#ffe34e;-webkit-text-stroke:2px #332313;text-shadow:4px 5px #080814;animation:vs-impact .45s .75s both;z-index:2}
+#ex-link .versus-caption{padding:20px 12px 40px;text-align:center;background:#171222;display:flex;flex-direction:column;gap:9px}
+#ex-link .versus-caption>strong{font-size:clamp(16px,3vw,25px);color:#fff0d9;letter-spacing:1px}
+#ex-link .versus-caption em{color:#ffe34e;margin:0 10px}
+#ex-link .versus-caption>span{font-size:14px;color:#b2becf}
+#ex-link .versus-caption::after{content:'';position:absolute;bottom:0;left:0;height:4px;background:#ffe34e;animation:vs-progress 4.4s linear both}
+#ex-link button.versus-skip{position:absolute;bottom:5px;right:8px;min-height:30px;padding:5px 8px;margin:0;font:12px 'DotGothic16',monospace;border:0;background:transparent;color:#bdb4ca}
+@keyframes vs-left{from{transform:translateX(-110%)}to{transform:translateX(0)}}
+@keyframes vs-right{from{transform:translateX(110%)}to{transform:translateX(0)}}
+@keyframes vs-impact{from{opacity:0;scale:2.5}to{opacity:1;scale:1}}
+@keyframes vs-author{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+@keyframes vs-arrive{from{opacity:0}to{opacity:1}}
+@keyframes vs-progress{from{width:0}to{width:100%}}
+@media(max-width:600px){#ex-link:has(.ex-versus){padding:10px}#ex-link .versus-heading{padding:15px 12px}#ex-link .versus-authors{gap:4px;padding:20px 7px 20px 18px}#ex-link .versus-caption{padding:18px 5px 40px}#ex-link .versus-caption em{margin:0 3px}}
+@media(prefers-reduced-motion:reduce){#ex-link .ex-versus,#ex-link .ex-versus *{animation:none!important}}
+
+#ex-link .dialogue-box p{min-height:155px}
+@media(max-width:600px){#ex-link .dialogue-box p{font-size:16px;line-height:1.75;min-height:145px}}

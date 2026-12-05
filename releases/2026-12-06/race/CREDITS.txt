@@ -1,0 +1,10 @@
+Original vehicle: embedded GLB from moai_racer_v011.html supplied by user.
+Three.js r170 (MIT), https://threejs.org/
+Terrain: Rocky Terrain 02, Amal Kumar / Poly Haven, CC0, https://polyhaven.com/a/rocky_terrain_02
+Course: original fictional Japan Sea inspired circuit.
+Sky: Industrial Sunset (Pure Sky), Jarod Guest / Sergej Majboroda, Poly Haven, CC0, https://polyhaven.com/a/industrial_sunset_puresky
+
+Asphalt 02, Rob Tuytel / Poly Haven, CC0, https://polyhaven.com/a/asphalt_02
+Rock 3 / Poly Haven, CC0, https://polyhaven.com/a/rock_3
+Concrete Wall 008, Charlotte Baglioni / Dario Barresi / Poly Haven, CC0, https://polyhaven.com/a/concrete_wall_008
+Coastal storm sky and coastal pines: generated with the built-in image generation tool for this game. See assets/GENERATED-ASSETS.txt.

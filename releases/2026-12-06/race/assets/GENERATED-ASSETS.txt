@@ -1,0 +1,11 @@
+Game background asset provenance
+Mode: built-in image generation tool. No CLI/API fallback.
+Saved final assets in this directory:
+- coastal-storm-sky.jpg
+- coastal-pines.webp (alpha transparency retained)
+
+Sky prompt:
+Use case: photorealistic-natural. Asset type: equirectangular 360-degree environment sky texture for a playable coastal racing game, wide 2:1 format. Create a cinematic stormy Sea of Japan dusk sky environment. Heavy layered purple charcoal cumulonimbus clouds with ragged detailed cloud edges, peach and rose sunset light breaking through near the horizon, slate blue atmosphere, hazy distant Japanese coastal ridges just below the center horizon, dark deep blue sea below horizon. Horizon exactly halfway up; top half entirely detailed sky. Seamless left and right edges for spherical wrapping, equirectangular projection, no fisheye look, no roads, buildings, cars, characters, UI, text or logos. Crisp natural photographic microdetail, subtle atmospheric perspective. This is an environment texture, not a screenshot. Match the dramatic cloud density and subdued violet-orange palette of the provided Japanese coastal racing reference.
+
+Foliage prompt:
+Use case: photorealistic-natural. Asset type: transparent cutout tree billboard texture for a 3D Japanese coastal racing game. A dense irregular cluster of Japanese black pines and coastal evergreen shrubs, detailed dark olive and deep forest-green needle foliage, layered branches, two visible weathered brown trunks, natural asymmetrical silhouette, photographed in soft overcast dusk light with gentle cool violet shadows, viewed at eye level, complete unclipped trees. The cluster is wider than tall, about 3:2. No ground, sky, horizon, text, people, pots, or decorative illustration. Photographic fine leaf detail, natural foliage gaps and real alpha transparency around the silhouette.

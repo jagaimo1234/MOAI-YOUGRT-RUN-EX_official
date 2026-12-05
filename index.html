@@ -72,20 +72,6 @@
       box-shadow: 0 4px 0 rgba(0, 0, 0, 0.5);
     }
 
-    #stage-test-notice {
-      position: absolute;
-      top: 100%;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 4px 12px 5px;
-      border: 1px solid #9f7845;
-      border-radius: 0 0 8px 8px;
-      background: #1e1e2e;
-      color: #ffd780;
-      font: 13px/1.3 'DotGothic16', monospace;
-      white-space: nowrap;
-      pointer-events: none;
-    }
 
     #hud-top {
       display: flex;
@@ -545,6 +531,7 @@
       animation: floatHint 3s infinite ease-in-out;
     }
   </style>
+<script src="release-clock.js" data-release-target defer></script>
 </head>
 
 <body>
@@ -566,7 +553,6 @@
         <div class="hud-val" id="ammo-display" style="color:#00e5ff">🍼 5</div>
         <div class="hud-val" id="tg">TIME</div>
       </div>
-      <div id="stage-test-notice" hidden>メジャーアップデート試験中</div>
     </div>
 
       <button id="mute" aria-pressed="false" title="Sound">🔇 音OFF</button>
@@ -1259,9 +1245,8 @@
         const overEl = document.getElementById('over');
         const startEl = document.getElementById('start');
         const shotBtnEl = document.getElementById('shot');
-        const stageTestNotice = document.getElementById('stage-test-notice');
 
-        let hudCache = { score: null, ammo: null, lives: null, canShoot: null, testNoticeHidden: null };
+        let hudCache = { score: null, ammo: null, lives: null, canShoot: null };
         function syncHud(force = false) {
           if (force || hudCache.score !== score) {
             scEl.textContent = score;
@@ -1285,14 +1270,6 @@
               shotBtnEl.classList.toggle('locked-btn', !canShoot);
               shotBtnEl.textContent = canShoot ? 'SHOT' : '🔒 SHOT';
               hudCache.canShoot = canShoot;
-            }
-          }
-          if (stageTestNotice) {
-            const hideNotice = currentStage.id !== 2 || isUraMode
-              || (state !== 'TITLE' && state !== 'PLAY' && state !== 'CLEAR');
-            if (force || hudCache.testNoticeHidden !== hideNotice) {
-              stageTestNotice.hidden = hideNotice;
-              hudCache.testNoticeHidden = hideNotice;
             }
           }
         }
