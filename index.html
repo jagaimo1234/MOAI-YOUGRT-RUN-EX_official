@@ -700,7 +700,7 @@
         // Vertical Layout Update: 180x320 (2.0x Zoom)
         // Reserve 90px for controls (was 120px in 240w, 180px in 360w)
         const developerMode=['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).get('dev')==='1';
-        if (!developerMode) document.querySelector('.secret-hint')?.remove();
+
         const G = { W: 180, H: 320, GROUND: 320 - 90 };
         const MAX_LIVES = 10;
         const GOLD_YOGURT_RATE = 0.05; // ゴールドヨーグルトの出現確率（現在は5%）
@@ -3407,7 +3407,7 @@
 
         // ★ Debug Logic
         window.startDebugGame = function (idx) {
-          if (!developerMode) return;
+          if (!developerMode && moaiClickCount < 5) return;
           debugStageToStart = idx;
           // キャラ選択画面を表示
           document.getElementById('char-select').style.display = 'flex';
@@ -3423,7 +3423,7 @@
         if (titleLogo) {
           titleLogo.addEventListener('click', () => {
             moaiClickCount++;
-            if (developerMode && moaiClickCount === 5) {
+            if (moaiClickCount === 5) {
               document.getElementById('debugMenu').style.display = 'flex';
               beep(1200, 0.1, 'sine', 0.2);
             }
