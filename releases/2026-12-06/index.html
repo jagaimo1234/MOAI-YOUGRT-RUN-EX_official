@@ -7524,7 +7524,7 @@
           for (const id of ['start','over','char-select','update-modal','debugMenu']) {
             const element=document.getElementById(id);if(element)element.style.display='none';
           }
-          window.YogurtEXLink.beforeBattle(() => {state='PLAY';t=0;});
+          window.YogurtEXLink.beforeBattle(() => {state='PLAY';t=0;stopBgm();updateBgmSequencer();});
         }
         window.previewEXBeforeBattle = () => {
           if (state === 'EX_LINK') return;
