@@ -628,6 +628,7 @@
         </div>
       </div>
       <div id="char-go-btn" onclick="confirmCharSelect()">▶ START</div>
+        <p style="font-size:10px;color:#cbd5e1;line-height:1.5;margin:8px 12px;">本編のプレイ時間を匿名で記録します。作者レースとは別集計です。</p>
     </div>
 
     <!-- ===== アップデート情報モーダル ===== -->
@@ -721,6 +722,7 @@
 
     <script src="../../release-clock.js?v=public-now-20261206"></script>
     <script src="ex-link.js"></script>
+    <script src="main-playtime.js?v=1"></script>
     <script>
       window.EXReleaseClock.whenReleased(() => {
         // ====================================
@@ -5756,7 +5758,10 @@
         // ====================================
         //  LOGIC
         // ====================================
+        const mainPlaytime=window.YogurtMainPlaytime?.install({read:()=>({state,stageIndex,isUraMode,selectedChar}),enabled:!developerMode});
+
         function initGame() {
+          mainPlaytime?.end('returned');
           state = 'START';
           score = 0;
           lives = 10;
@@ -5888,6 +5893,7 @@
           lives = MAX_LIVES;
           
           // ★ デバッグステージが選択されている場合はそれを使用、そうでなければ最初から
+          const wasStageSelect=debugStageToStart!==-1;
           const startIdx = (debugStageToStart !== -1) ? debugStageToStart : 0;
           if (startIdx >= 6) {
             isUraMode = true;
@@ -5897,6 +5903,7 @@
             loadStage(startIdx);
           }
           debugStageToStart = -1; // 使用後はリセット
+          mainPlaytime?.start({entry:wasStageSelect?'stage-select':'start',startStage:startIdx>=6?startIdx-6:startIdx});
 
           startEl.style.display = 'none';
           overEl.style.display = 'none';
@@ -6166,6 +6173,7 @@
         // ====================================
         function triggerGameOver() {
           try {
+            mainPlaytime?.end('game-over');
             state = 'OVER';
             stopBgm();
             best = Math.max(best, score);
@@ -6613,6 +6621,7 @@
                 }
 
                 if (boss.hp <= 0) {
+                  mainPlaytime?.clear(isUraMode?'ura':'normal');
                   uraTrueEnding = !!isUraMode;
                   resetUraAnomaly();
                   if (!isUraMode && window.YogurtEXLink) {
@@ -7429,6 +7438,7 @@
         }
 
         function loop(now) {
+          mainPlaytime?.tick(now);
           if (!lastFrameTime) lastFrameTime = now;
           const delta = Math.min(Math.max(0, now - lastFrameTime), MAX_FRAME_DELTA);
           lastFrameTime = now;
