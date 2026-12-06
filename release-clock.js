@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  const RELEASE_AT=Date.parse('2026-12-06T15:00:00+09:00');
+  const RELEASE_AT=0; // Released immediately at the owner's request.
   function serverTime(headers){
     const date=Date.parse(headers.get('date')||'');
     if(!Number.isFinite(date))throw new Error('Server time unavailable');
@@ -14,7 +14,7 @@
   const localPreview=['127.0.0.1','localhost','[::1]'].includes(location.hostname)&&new URLSearchParams(location.search).has('preview');
   let checking;
   function check(){
-    if(localPreview)return Promise.resolve(true);
+    if(RELEASE_AT===0||localPreview)return Promise.resolve(true);
     if(!checking)checking=(async()=>{
       try{
         const nonce=crypto.getRandomValues(new Uint32Array(1))[0];
